@@ -3,7 +3,7 @@
 The app reads one file: `data/ks4_performance.csv`. It isn't stored in the repository (see `.gitignore`), so download it yourself:
 
 1. Go to [Key stage 4 performance](https://explore-education-statistics.service.gov.uk/find-statistics/key-stage-4-performance) on Explore Education Statistics.
-2. Open **Explore data** / **Download all data**, and choose the file covering **National and Regional** levels across several years (in the 2024/25 release, the *all state-funded pupils characteristics and geography breakdowns* file covers 2009/10 to 2024/25).
+2. Open **Explore data** / **Download all data**, and choose the file covering **National and Regional** levels across several years (in the 2025/26 release, the *all state-funded pupils characteristics and geography breakdowns* file covers 2009/10 to 2025/26).
 3. Unzip if needed, rename the CSV to `ks4_performance.csv`, and save it in this folder.
 
 ## What the pipeline expects
