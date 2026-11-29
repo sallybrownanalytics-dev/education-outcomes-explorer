@@ -1,0 +1,15 @@
+/* Dash loads any CSS in the assets/ folder automatically. */
+body { font-family: Arial, Helvetica, sans-serif; color: #0b0c0c; margin: 0; background: #fff; }
+.container { max-width: 1000px; margin: 0 auto; padding: 24px; }
+h1 { font-size: 32px; margin-bottom: 4px; }
+h2 { font-size: 20px; }
+.lede { font-size: 18px; color: #505a5f; margin-top: 0; }
+.controls { display: grid; grid-template-columns: 1fr 2fr; gap: 16px; margin: 24px 0; }
+label { font-weight: bold; display: block; margin-bottom: 6px; }
+.kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.kpi-card { border-left: 5px solid #1d70b8; background: #f3f2f1; padding: 12px 16px; }
+.kpi-label { font-size: 14px; color: #505a5f; }
+.kpi-value { font-size: 28px; font-weight: bold; }
+.commentary { font-size: 17px; line-height: 1.5; margin: 20px 0; }
+.notes { border-top: 1px solid #b1b4b6; margin-top: 24px; font-size: 14px; color: #505a5f; }
+@media (max-width: 700px) { .controls, .kpis { grid-template-columns: 1fr; } }
