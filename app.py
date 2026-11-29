@@ -86,7 +86,7 @@ app.layout = html.Div(
                 html.P(
                     "Results in 2019/20 and 2020/21 were based on teacher-assessed grades, "
                     "and 2021/22 used transitional grading, so changes across those years "
-                    "should be read with caution. These years are shaded on the trend chart."
+                    "should be read with caution. These years are shaded on the trend chart. "
                     "2025/26 figures are provisional and will be revised in February 2027."
                 ),
                 html.P(
