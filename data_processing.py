@@ -29,6 +29,14 @@ VALID_RANGES = {
     "pt_l2basics_94": (0, 100),
 }
 
+# DfE renamed the measures from the 2025/26 release onwards. Map the new
+# names to the ones used in this code so either version of the file works.
+COLUMN_RENAMES = {
+    "attainment8_average": "avg_att8",
+    "engmath_95_percent": "pt_l2basics_95",
+    "engmath_94_percent": "pt_l2basics_94",
+}
+
 REQUIRED_COLUMNS = {"time_period", "geographic_level", "region_name"}
 GEOGRAPHIC_LEVELS = {"National", "Regional"}
 
@@ -51,14 +59,27 @@ class DataValidationError(ValueError):
     """Raised when the input data fails a validation check."""
 
 
-def load_raw(path):
-    """Read the CSV as text so suppression codes aren't silently lost."""
+def load_raw(path, chunksize=200_000):
+    """
+    Read the CSV as text so suppression codes aren't silently lost.
+
+    The full DfE file is several hundred MB, mostly local authority rows we
+    don't need, so it is read in chunks and only national and regional rows
+    are kept. Returns (dataframe, total_rows_read).
+    """
     path = Path(path)
     if not path.exists():
         raise FileNotFoundError(
             f"Data file not found: {path}. See data/README.md for how to download it."
         )
-    return pd.read_csv(path, dtype=str, keep_default_na=False)
+    kept, rows_read = [], 0
+    for chunk in pd.read_csv(path, dtype=str, keep_default_na=False, chunksize=chunksize):
+        rows_read += len(chunk)
+        chunk = chunk.rename(columns=COLUMN_RENAMES)
+        if "geographic_level" in chunk.columns:
+            chunk = chunk[chunk["geographic_level"].str.strip().isin(GEOGRAPHIC_LEVELS)]
+        kept.append(chunk)
+    return pd.concat(kept, ignore_index=True), rows_read
 
 
 def validate_columns(df):
@@ -74,30 +95,34 @@ def validate_columns(df):
 
 def filter_to_totals(df):
     """
-    Keep only the 'Total' row for every breakdown column.
+    Keep only the all-pupils row for every breakdown column.
 
-    DfE files often split results by sex, disadvantage, school type, etc.
-    Any text column outside the core and measure columns that contains a
-    'Total' value is treated as a breakdown and filtered to that value.
+    DfE files split results by sex, disadvantage, school type, etc. Any
+    column outside the core and measure columns that contains a 'Total'
+    value is treated as a breakdown and filtered to that value. Returns
+    (filtered_df, list_of_columns_filtered) so the choice is visible.
     """
-    measure_cols = set(MEASURES) | {c for c in df.columns if c.startswith(("t_", "pt_", "avg_"))}
+    filtered = []
     for col in df.columns:
-        if col in CORE_COLUMNS or col in measure_cols:
+        if col in CORE_COLUMNS or col in MEASURES:
             continue
         is_total = df[col].str.strip().str.lower() == "total"
         if is_total.any():
             df = df[is_total]
-    return df
+            filtered.append(col)
+    return df, filtered
 
 
 def keep_latest_version(df):
     """If the file contains provisional and revised figures, keep the revised ones."""
     if "version" not in df.columns:
         return df
-    rank = df["version"].str.lower().map(VERSION_PRIORITY).fillna(len(VERSION_PRIORITY))
-    df = df.assign(_rank=rank).sort_values("_rank")
-    df = df.drop_duplicates(subset=["time_period", "geographic_level", "region_name"])
-    return df.drop(columns="_rank")
+    rank = df["version"].str.strip().str.lower().map(VERSION_PRIORITY).fillna(len(VERSION_PRIORITY))
+    df = df.assign(_rank=rank)
+    # Keep every row that has the best version available for its area-year.
+    # (Dropping duplicates here would hide genuine duplicates from validation.)
+    best = df.groupby(["time_period", "geographic_level", "region_name"])["_rank"].transform("min")
+    return df[df["_rank"] == best].drop(columns="_rank")
 
 
 def format_time_period(value):
@@ -120,6 +145,16 @@ def clean_measures(df):
     return df, suppressed
 
 
+def describe_duplicates(df):
+    """Name the columns that still vary within an area-year, to help debugging."""
+    key = ["time_period", "geographic_level", "region_name"]
+    varying = [
+        col for col in df.columns
+        if col not in key and col not in MEASURES and df.groupby(key)[col].nunique().max() > 1
+    ]
+    return varying
+
+
 def validate_values(df):
     """Sense-check that values fall in plausible ranges and rows are unique."""
     for col, (low, high) in VALID_RANGES.items():
@@ -130,10 +165,12 @@ def validate_values(df):
             raise DataValidationError(
                 f"{len(bad)} value(s) in {col} outside the range {low}-{high}."
             )
-    dupes = df.duplicated(subset=["year", "area"])
+    dupes = df.duplicated(subset=["year", "area"], keep=False)
     if dupes.any():
+        example = df[dupes].iloc[0]
         raise DataValidationError(
-            f"{int(dupes.sum())} duplicate area-year row(s): check the breakdown filtering."
+            f"{int(dupes.sum())} rows share an area and year (e.g. {example['area']}, "
+            f"{example['year']}): check the breakdown filtering."
         )
 
 
@@ -144,12 +181,19 @@ def prepare_data(path):
     Returns (tidy_dataframe, report) where report summarises what happened,
     so the app can be transparent about the data it is showing.
     """
-    raw = load_raw(path)
+    raw, rows_read = load_raw(path)
     validate_columns(raw)
 
-    df = raw[raw["geographic_level"].isin(GEOGRAPHIC_LEVELS)]
-    df = filter_to_totals(df)
+    df, breakdowns_filtered = filter_to_totals(raw)
     df = keep_latest_version(df)
+
+    key = ["time_period", "geographic_level", "region_name"]
+    if df.duplicated(subset=key).any():
+        raise DataValidationError(
+            "Several rows per area and year remain after filtering to totals. "
+            f"Columns that still vary: {describe_duplicates(df)}. "
+            "Add a filter for the right value of each in filter_to_totals()."
+        )
 
     df = df.copy()
     df["year"] = df["time_period"].map(format_time_period)
@@ -168,7 +212,8 @@ def prepare_data(path):
     validate_values(tidy)
 
     report = {
-        "rows_in": len(raw),
+        "rows_in": rows_read,
+        "breakdowns_filtered": breakdowns_filtered,
         "rows_out": len(tidy),
         "years": f"{tidy['year'].iloc[0]} to {tidy['year'].iloc[-1]}" if len(tidy) else "none",
         "areas": tidy["area"].nunique(),

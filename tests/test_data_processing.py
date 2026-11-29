@@ -76,7 +76,7 @@ def test_out_of_range_value_raises(tmp_path, sample_rows):
 
 def test_duplicate_area_year_raises(tmp_path, sample_rows):
     sample_rows.append(sample_rows[1].copy())
-    with pytest.raises(DataValidationError, match="duplicate"):
+    with pytest.raises(DataValidationError, match="Several rows per area"):
         prepare_data(write_csv(tmp_path, sample_rows))
 
 
@@ -92,3 +92,28 @@ def test_summary_and_commentary(tmp_path, sample_rows):
     assert summary["gap_to_england"] == pytest.approx(-1.1)
     text = build_commentary(summary, "avg_att8")
     assert "1.1 points below the England average" in text
+
+
+def test_new_2025_26_column_names_are_recognised(tmp_path):
+    columns = ["time_period", "geographic_level", "country_name", "region_name",
+               "breakdown_topic", "sex", "attainment8_average", "engmath_95_percent"]
+    rows = [
+        ["202526", "National", "England", "", "Total", "Total", "45.9", "45.3"],
+        ["202526", "National", "England", "", "Sex", "Boys", "43.0", "42.0"],
+        ["202526", "Regional", "England", "London", "Total", "Total", "50.1", "52.0"],
+    ]
+    df, report = prepare_data(write_csv(tmp_path, rows, columns))
+    assert list(df["area"]) == ["England", "London"]
+    assert df.loc[df["area"] == "London", "pt_l2basics_95"].iloc[0] == 52.0
+    assert report["breakdowns_filtered"] == ["breakdown_topic", "sex"]
+
+
+def test_breakdown_without_total_is_reported(tmp_path):
+    columns = ["time_period", "geographic_level", "country_name", "region_name",
+               "establishment_type_group", "attainment8_average"]
+    rows = [
+        ["202526", "National", "England", "", "Academies", "46.0"],
+        ["202526", "National", "England", "", "Local authority maintained", "45.0"],
+    ]
+    with pytest.raises(DataValidationError, match="establishment_type_group"):
+        prepare_data(write_csv(tmp_path, rows, columns))
